@@ -2,6 +2,9 @@
   <img src="assets/arcade-banner.svg" alt="口袋街机：六款经典小游戏组成的像素游乐场" width="100%">
 </p>
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Q0V82CLC7G)
+[![Liberapay](https://img.shields.io/badge/Liberapay-Donate-F6C915?logo=liberapay&logoColor=black)](https://liberapay.com/GHOST_AKU/)
+
 <p align="center">
   <a href="https://github.com/GHOST-AKU/PocketArcade/actions/workflows/android.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/GHOST-AKU/PocketArcade/android.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=BUILD" alt="GitHub Actions 构建状态">
