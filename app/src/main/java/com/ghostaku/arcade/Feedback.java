@@ -21,7 +21,12 @@ final class Feedback {
       FLAG = 5,
       POWER = 6,
       FAIL = 7,
-      WIN = 8;
+      WIN = 8,
+      NOTE = 9,
+      CHASE = 10,
+      PRIZE = 11;
+  private static final float[] SCALE={.75f,.842f,1f,1.123f,1.26f,1.5f,1.684f,2f};
+  private long lastNote;
   private final SoundPool pool;
   private final Set<Integer> loaded = new HashSet<>();
   private final int[] ids;
@@ -51,7 +56,7 @@ final class Feedback {
       R.raw.sfx_flag,
       R.raw.sfx_power,
       R.raw.sfx_fail,
-      R.raw.sfx_win
+      R.raw.sfx_win, R.raw.sfx_note, R.raw.sfx_chase, R.raw.sfx_prize
     };
     ids = new int[sounds.length];
     for (int i = 0; i < sounds.length; i++) ids[i] = pool.load(context, sounds[i], 1);
@@ -61,8 +66,17 @@ final class Feedback {
             : (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
   }
 
+  void note(View v,int chain,boolean sound,boolean haptic) {
+    long now=android.os.SystemClock.uptimeMillis();
+    if(now-lastNote<55) return;
+    lastNote=now;
+    if(sound && loaded.contains(ids[NOTE]))
+      pool.play(ids[NOTE],.47f,.47f,0,0,SCALE[Math.max(0,chain-1)%8]);
+    play(v,BOUNCE,false,haptic);
+  }
+
   void play(View v, int event, boolean sound, boolean haptic) {
-    if (sound && loaded.contains(ids[event])) pool.play(ids[event], .62f, .62f, 1, 0, 1f);
+    if (sound && loaded.contains(ids[event])) pool.play(ids[event], .62f, .62f, event>=CHASE?3:1, 0, 1f);
     long now = android.os.SystemClock.uptimeMillis();
     if (!haptic
         || vibrator == null

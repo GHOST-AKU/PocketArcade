@@ -4,7 +4,15 @@ import java.util.*;
 
 /** Platform-independent arcade rules. The view owns input and presentation. */
 public final class Games {
+  /** Optional notifications in board coordinates, before cells disappear. */
+  interface CellEvent {
+    void onCell(int x, int y, int colorIndex);
+  }
+
   public static final class Blocks {
+    CellEvent onLock;
+    interface LineEvent { void onLine(int row); }
+    LineEvent onLine;
     public int[][] board = new int[20][10];
     static final int[][][] SHAPES = {
       {{0, 1}, {1, 1}, {2, 1}, {3, 1}},
@@ -147,11 +155,14 @@ public final class Games {
     }
 
     public void tick() {
-      if (!free && !over && !move(0, 1)) lock();
+      if (!over && !blocked && !move(0, 1)) drop();
     }
 
     void lock() {
-      for (int[] c : piece) board[y + c[1]][x + c[0]] = type + 1;
+      for (int[] c : piece) {
+        board[y + c[1]][x + c[0]] = type + 1;
+        if (onLock != null) onLock.onCell(x + c[0], y + c[1], type + 1);
+      }
       int n = 0;
       for (int row = 19; row >= 0; row--) {
         boolean full = true;
@@ -161,6 +172,8 @@ public final class Games {
             break;
           }
         if (full) {
+          // Earlier clears have already shifted the rows below their original positions.
+          if (onLine != null) onLine.onLine(row - n);
           for (int j = row; j > 0; j--) board[j] = board[j - 1];
           board[0] = new int[10];
           n++;
@@ -174,6 +187,15 @@ public final class Games {
   }
 
   public static final class Match {
+    interface Waves {
+      void clearing(Match game, boolean[][] hit, boolean discharge);
+      void filled(Match game);
+    }
+    Waves waves;
+    static final int RELAY = 3, GOAL = 3, CAPACITY = 8;
+    static final int HAMMER = 3, CROSS = 4, COLOR = 5;
+    int target, charge, completed;
+    boolean relayWon() { return completed == GOAL; }
     public static final int STEPS = 0, TIMED = 1, ENDLESS = 2;
     public static final int HINT = 0, BOMB = 1, SHUFFLE = 2;
     public final int mode;
@@ -190,7 +212,11 @@ public final class Games {
 
     public Match(int mode, boolean tools) {
       this.mode = mode;
-      items = tools ? new int[] {3, 2, 2} : new int[3];
+      items = tools ? new int[] {3, 2, 2, 3, 1, 1} : new int[6];
+      if (mode == RELAY) {
+        moves = 20;
+        target = 1 + rng.nextInt(6);
+      }
       shuffle();
     }
 
@@ -267,6 +293,29 @@ public final class Games {
       lastChain = 0;
       while (any(hit)) {
         lastChain++;
+        boolean discharge = false;
+        if (mode == RELAY && !relayWon()) {
+          for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 8; x++)
+              if (hit[y][x] && board[y][x] == target) charge++;
+          if (charge >= CAPACITY) {
+            discharge = true;
+            for (int y = 0; y < 8; y++)
+              for (int x = 0; x < 8; x++)
+                if (board[y][x] == target) hit[y][x] = true;
+          }
+        }
+        if (waves != null) waves.clearing(this, hit, discharge);
+        if (discharge) {
+          completed++;
+          if (relayWon()) {
+            over = true;
+            charge = CAPACITY;
+          } else {
+            charge = 0;
+            target = (target + rng.nextInt(5)) % 6 + 1;
+          }
+        }
         for (int col = 0; col < 8; col++) {
           int w = 7;
           for (int row = 7; row >= 0; row--)
@@ -274,6 +323,7 @@ public final class Games {
             else score += 10 * lastChain;
           while (w >= 0) board[w--][col] = 1 + rng.nextInt(6);
         }
+        if (waves != null) waves.filled(this);
         hit = matches();
       }
       if (!over && !hasMove()) shuffle();
@@ -288,7 +338,7 @@ public final class Games {
         swap(x, y, a, b);
         return false;
       }
-      if (mode == STEPS) {
+      if (mode == STEPS || mode == RELAY) {
         moves--;
         over = moves == 0;
       }
@@ -308,13 +358,26 @@ public final class Games {
     }
 
     public boolean bomb(int x, int y) {
-      if (over || items[BOMB] == 0 || !valid(x, y)) return false;
-      items[BOMB]--;
+      return use(BOMB, x, y);
+    }
+
+    public boolean use(int tool, int x, int y) {
+      if (over || !valid(x, y) || (tool != BOMB && tool != HAMMER && tool != CROSS && tool != COLOR)
+          || items[tool] <= 0) return false;
+      items[tool]--;
       boolean[][] hit = new boolean[8][8];
-      for (int b = Math.max(0, y - 1); b <= Math.min(7, y + 1); b++)
-        for (int a = Math.max(0, x - 1); a <= Math.min(7, x + 1); a++) hit[b][a] = true;
+      for (int row = 0; row < 8; row++)
+        for (int col = 0; col < 8; col++)
+          hit[row][col] = affects(tool, x, y, col, row);
       resolve(hit);
       return true;
+    }
+
+    boolean affects(int tool, int x, int y, int col, int row) {
+      if (tool == COLOR) return board[row][col] == board[y][x];
+      if (tool == CROSS) return col == x || row == y;
+      if (tool == HAMMER) return col == x && row == y;
+      return tool == BOMB && Math.abs(col - x) <= 1 && Math.abs(row - y) <= 1;
     }
 
     public boolean shuffleTool() {
@@ -530,7 +593,21 @@ public final class Games {
     public final ArrayDeque<Integer> body = new ArrayDeque<>();
     public int food, score;
     public boolean over, won;
-    private int direction = 1, next = 1;
+    private int direction = 1, next = 1, queued = -1;
+
+    public int heading() { return direction; }
+
+    // Before moving, either end of the starting snake can be the head.
+    public void begin(int d) {
+      if (d == 3) {
+        int size=body.size();
+        Integer[] initial=body.toArray(new Integer[0]);
+        body.clear();
+        for(int i=size-1;i>=0;i--) body.addLast(initial[i]);
+        direction = d;
+      }
+      next = d;
+    }
     final Random rng = new Random();
 
     public Snake() {
@@ -541,7 +618,9 @@ public final class Games {
     }
 
     public void turn(int d) {
-      if (d >= 0 && d < 4 && Math.abs(d - direction) != 2) next = d;
+      if (d<0 || d>3 || queued>=0 || d==next || Math.abs(d-next)==2) return;
+      if(next==direction) next=d;
+      else queued=d;
     }
 
     public float interval() {
@@ -560,6 +639,7 @@ public final class Games {
     public void tick() {
       if (over) return;
       direction = next;
+      if(queued>=0) { next=queued; queued=-1; }
       int head = body.peekFirst(), x = head % WIDTH, y = head / WIDTH;
       x += direction == 1 ? 1 : direction == 3 ? -1 : 0;
       y += direction == 2 ? 1 : direction == 0 ? -1 : 0;
@@ -583,6 +663,7 @@ public final class Games {
   }
 
   public static final class Breaker {
+    CellEvent onBreak;
     public static final int ROWS = 6, COLS = 8;
     public final boolean[][] bricks = new boolean[ROWS][COLS];
     public float x = 180, y = 453, vx = 135, vy = -260, paddle = 180;
@@ -643,6 +724,7 @@ public final class Games {
           if (bricks[r][c]) {
             float left = 8 + c * 43, right = left + 40, top = 32 + r * 27, bottom = top + 23;
             if (x + 6 >= left && x - 6 <= right && y + 6 >= top && y - 6 <= bottom) {
+              if (onBreak != null) onBreak.onCell(c, r, r + 1);
               bricks[r][c] = false;
               score += 10;
               hits++;

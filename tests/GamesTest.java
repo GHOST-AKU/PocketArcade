@@ -37,8 +37,11 @@ public final class GamesTest {
       free.choose(i);
       check(free.type == i, "selected piece");
     }
-    for (int i = 0; i < 100; i++) free.tick();
-    check(free.y == 0, "no sandbox gravity");
+    free.tick();
+    check(free.y == 1, "custom gravity");
+    for (int i = 1; i < 19; i++) free.tick();
+    check(filled(free.board) == 4 && free.type == 6 && free.y == 0, "auto lock and respawn");
+    check(free.undo() && filled(free.board) == 0, "undo automatic lock");
     free.choose(1);
     free.move(-1, 0);
     check(free.drop() && filled(free.board) == 4 && free.type == 1, "manual drop and sticky piece");
@@ -48,6 +51,8 @@ public final class GamesTest {
         "sandbox undo restores board, score and piece");
     free.board[0][5] = 1;
     free.choose(1);
+    free.tick();
+    check(filled(free.board) == 1, "blocked spawn cannot overwrite the board");
     check(free.blocked && !free.over && !free.drop(), "sandbox blocked spawn is recoverable");
     check(free.move(-1, 0) && !free.blocked, "sandbox can move around blockage");
     for (int mode = 0; mode < 3; mode++) {
@@ -153,6 +158,20 @@ public final class GamesTest {
     s.food = 0;
     for (int i = 0; i < 20; i++) s.tick();
     check(s.over && !s.won, "wall ends snake game");
+    s = new Games.Snake();
+    s.food = 0;
+    s.begin(0);
+    s.turn(2);
+    s.turn(3);
+    s.tick();
+    check(s.body.peekFirst() == head - Games.Snake.WIDTH, "first turn survives rapid input");
+    s.tick();
+    check(s.body.peekFirst() == head - Games.Snake.WIDTH - 1, "second turn follows next tick");
+    s = new Games.Snake();
+    int tail = s.body.peekLast();
+    s.begin(3);
+    s.tick();
+    check(!s.over && s.body.peekFirst() == tail - 1, "start left without reversing into body");
     Games.Breaker k = new Games.Breaker();
     k.aim(110);
     check(k.x == 110 && k.launch() && !k.ready, "aim and launch");
