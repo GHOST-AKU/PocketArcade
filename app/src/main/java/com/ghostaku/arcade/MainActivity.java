@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
     final String[] names = {"", "俄罗斯方块", "宝石三消", "乒乓对决", "扫雷", "贪吃蛇", "打砖块", "星鲸邮差", "街机弹球"};
     final String[] en = {"", "BLOCKS", "MATCH", "PONG", "MINES", "SNAKE", "BREAKER", "MAIL", "PINBALL"};
     final String[] subs = {
-      "", "经典 / 自定义", "限步 / 限时 / 接力 / 无限", "人机对打 / 侧旋", "经典 / 自定义", "滑动转向", "三条命 / 清全场", "十站远征 / 分支航线", "星环围城 / 狐火灯市"
+      "", "经典 / 自定义", "限步 / 限时 / 接力 / 无限", "七分 / 回墙 / 金门", "经典 / 自定义", "环游 / 黄金 / 接力", "清场 / 爆破 / 星核", "十站远征 / 分支航线", "星环围城 / 狐火灯市"
     };
     final Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
     final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -259,7 +259,7 @@ public class MainActivity extends Activity {
       effects.clear();
       fx(Feedback.SELECT);
       mode = 0;
-      if (g == 1 || g == 2 || g == 4 || g == 8) {
+      if (g != 7) {
         setup = g;
         effects.sweep(24, 158, 352, 4, colors[g]);
         invalidate();
@@ -282,12 +282,12 @@ public class MainActivity extends Activity {
       last = 0;
       blocks = g == 1 ? new Games.Blocks(mode == 1) : null;
       match = g == 2 ? new Games.Match(mode, powers) : null;
-      pong = g == 3 ? new Games.Pong() : null;
+      pong = g == 3 ? new Games.Pong(mode) : null;
       mines =
           g == 4 ? (mode == 0 ? new Games.Mines() : new Games.Mines(cols, rows, mineCount)) : null;
-      snake = g == 5 ? new Games.Snake() : null;
+      snake = g == 5 ? new Games.Snake(mode) : null;
       snakeReady = g == 5;
-      breaker = g == 6 ? new Games.Breaker() : null;
+      breaker = g == 6 ? new Games.Breaker(mode) : null;
       post = g == 7 ? new StarPost() : null;
       festival = g == 8 ? new FoxFestival(mode==0) : null;
       boardTouch = false;
@@ -343,7 +343,7 @@ public class MainActivity extends Activity {
       return game == 4
           ? mines.won
           : game == 3
-              ? pong.score == 7
+              ? pong.won()
               : game == 6 ? breaker.won : game == 5 ? snake.won : game == 2;
     }
 
@@ -371,6 +371,7 @@ public class MainActivity extends Activity {
     }
 
     String key() {
+      if (ClassicModes.supports(game)) return ClassicModes.key(game, mode);
       if (game == 8 && festival.space) return "best8_orbit";
       if (game == 7) return post.arcade ? "best7_arcade" : "best7";
       return "best" + game + (game == 2 ? "_" + mode + (powers ? "_tools" : "_plain") : "");
@@ -588,11 +589,17 @@ public class MainActivity extends Activity {
       }
       if (game == 3) {
         int b = pong.bounces, s = pong.score + pong.enemy, player = pong.score;
+        boolean wasDouble = pong.doubled;
         pong.tick(step);
+        if (!wasDouble && pong.doubled) {
+          effects.ring(29 + .95f * pong.x, 453, 27, colors[2]);
+          fx(Feedback.POWER);
+        }
         if (!pong.over) {
           if (s != pong.score + pong.enemy) {
             boolean point = player != pong.score;
-            effects.label(point ? 53 : 198, 222, "+1", point ? lime : colors[3]);
+            String points = !point && mode == Games.Pong.RALLY ? "-1" : "+" + (pong.score + pong.enemy - s);
+            effects.label(point ? 53 : 198, 222, points, point ? lime : colors[3]);
             fx(Feedback.CLEAR);
           } else if (b != pong.bounces) {
             effects.ring(29 + .95f * pong.x, 194 + .925f * pong.y, 17, colors[3]);
@@ -601,17 +608,28 @@ public class MainActivity extends Activity {
         }
       }
       if (game == 5 && !snakeReady) {
+        snake.elapse(dt);
         fall += step;
-        if (fall >= snake.interval()) {
-          fall = 0;
-          int s = snake.score, food = snake.food;
+        if (!snake.over && fall >= snake.interval()) {
+          fall -= snake.interval();
+          int s = snake.score, food = snake.food, from = snake.body.getFirst();
           snake.tick();
+          if (snake.wrapped && !snake.over) {
+            int to = snake.score != s ? food : snake.body.getFirst();
+            effects.ring(35 + from % 16 * 22, 205 + from / 16 * 22, 15, colors[1]);
+            effects.ring(35 + to % 16 * 22, 205 + to / 16 * 22, 15, colors[1]);
+          }
           if (!snake.over && s != snake.score) {
             float x = 35 + food % Games.Snake.WIDTH * 22;
             float y = 205 + food / Games.Snake.WIDTH * 22;
             effects.burst(x, y, colors[2], 9);
-            effects.label(x, y, "+1", lime);
-            fx(Feedback.EAT);
+            if (mode == Games.Snake.RELAY) {
+              fall = -.36f;
+              int lead = snake.body.getFirst();
+              effects.ring(35 + lead % 16 * 22, 205 + lead / 16 * 22, 20, lime);
+            }
+            effects.label(x, y, snake.score - s == 3 ? "+3  +3s" : "+1", lime);
+            fx(snake.score - s == 3 ? Feedback.POWER : Feedback.EAT);
           }
         }
       }
@@ -619,10 +637,19 @@ public class MainActivity extends Activity {
         int b = breaker.hits, s = breaker.score, l = breaker.lives;
         breaker.tick(step);
         if (!breaker.over) {
-          if (l != breaker.lives) {
+          if (l < breaker.lives) {
+            effects.label(200, 420, "第 " + breaker.stage + " 关   余球 +1", lime);
+            fx(Feedback.CLEAR);
+          } else if (l != breaker.lives) {
             effects.label(195, 222, "-1", colors[5]);
             fx(Feedback.FAIL);
-          } else if (s != breaker.score) fx(Feedback.DROP);
+          } else if (s != breaker.score) {
+            if (breaker.score - s == 5) {
+              effects.ring(20 + breaker.x, 194 + breaker.y, 16, colors[2]);
+              effects.label(20 + breaker.x, 194 + breaker.y, "+5", colors[2]);
+            }
+            fx(breaker.score - s > 10 ? Feedback.POWER : Feedback.DROP);
+          }
           else if (b != breaker.hits) {
             effects.ring(20 + breaker.x, 194 + breaker.y, 15, lime);
             fx(Feedback.BOUNCE);
@@ -711,7 +738,9 @@ public class MainActivity extends Activity {
       mono("SETUP / 0" + setup, 250, 49, 13, a);
       text(names[setup], 24, 116, 31, ink);
       mono(en[setup] + "  /  MODE SELECT", 25, 145, 12, a);
-      if (setup == 8) {
+      if (ClassicModes.supports(setup)) {
+        ClassicModes.select(this);
+      } else if (setup == 8) {
         modeCard(0,181,"星环围城","引力涡流  ·  移动行星  ·  舰队破盾");
         modeCard(1,274,"狐火灯市","六夜巡灯  ·  穿门追灯  ·  祈愿金铃");
         boolean orbit=mode==0;
@@ -846,7 +875,8 @@ public class MainActivity extends Activity {
 
     void header() {
       button("‹ 大厅", 20, 17, 82, 42, panel, () -> askHome());
-      mono("P1  /  " + en[game], 218, 42, 12, colors[game]);
+      if (ClassicModes.supports(game)) text(ClassicModes.get(game, mode).title, 309, 43, 15, colors[game]);
+      else mono("P1  /  " + en[game], 218, 42, 12, colors[game]);
       text(names[game], 24, 101, 27, ink);
       button(
           "暂停",
@@ -1185,8 +1215,9 @@ public class MainActivity extends Activity {
     }
 
     void drawPong() {
-      stat("YOU", "" + pong.score, 24);
-      stat("CPU", "" + pong.enemy, 175);
+      boolean rally = mode == Games.Pong.RALLY;
+      stat(rally ? "RETURNS" : "YOU", pong.score + (rally ? "/30" : ""), 24);
+      stat(rally ? "LIVES" : "CPU", "" + (rally ? Games.Pong.MISSES - pong.enemy : pong.enemy), 175);
       stat("SPIN", String.format(Locale.ROOT, "%+.1f", pong.spin), 280);
       frame(18, 186, 364, 536, colors[3]);
       c.save();
@@ -1197,7 +1228,19 @@ public class MainActivity extends Activity {
       for (int x = 10; x < 355; x += 16) rect(x, 279, 8, 2, 0xff495575);
       rect(5, 7, 2, 546, edge);
       rect(353, 7, 2, 546, edge);
-      paddle(pong.ai, 57, 84, colors[3]);
+      if (rally) {
+        rect(6, 57, 348, 10, colors[3]);
+        for (int i = 0; i < 30; i++) rect(16 + i*11, 36, 8, 6, i < pong.score ? lime : edge);
+      } else paddle(pong.ai, 57, 84, colors[3]);
+      if (mode == Games.Pong.GATE) {
+        float left = pong.gateX - Games.Pong.GATE_HALF;
+        int gold = colors[2];
+        rect(left, 273, 2*Games.Pong.GATE_HALF, 14, 0x44ffbf40);
+        rect(left-3, 266, 5, 28, gold);
+        rect(left+2*Games.Pong.GATE_HALF-2, 266, 5, 28, gold);
+        led.label(c, "X2", pong.gateX-10, 254, 1.7f, gold);
+        if (pong.doubled) outline(pong.x-13, pong.y-13, 26, 26, gold);
+      }
       paddle(pong.player, 493, 84, lime);
       drawSpinningBall(pong.x, pong.y, pong.angle);
       if (pong.serve > 0) {
@@ -1206,7 +1249,7 @@ public class MainActivity extends Activity {
       }
       c.restore();
       if (!wide) deck.portraitTrack();
-      footer("横滑底部控制条移动球拍，甩拍可打出弧线。");
+      footer(mode == 0 ? "横滑底部控制条移动球拍，甩拍可打出弧线。" : ClassicModes.get(3, mode).summary);
     }
 
     void paddle(float x, float y, int width, int tint) {
@@ -1233,19 +1276,30 @@ public class MainActivity extends Activity {
     }
 
     void drawSnake() {
-      stat("APPLES", "" + snake.score, 24);
+      stat(mode == Games.Snake.GOLD ? "SCORE" : "APPLES", "" + snake.score, 24);
       stat("HI", "" + prefs.getInt(key(), 0), 161);
-      stat("SPEED", "" + Math.round(1 / snake.interval()) + "/s", 280);
-      frame(21, 191, 358, 402, colors[5]);
+      if (mode == Games.Snake.GOLD) stat("TIME", (int)Math.ceil(snake.seconds) + "s", 280);
+      else if (mode == Games.Snake.RELAY) stat("GOAL", "15", 280);
+      else stat("SPEED", "" + Math.round(1 / snake.interval()) + "/s", 280);
       int ox = 24, oy = 194, s = 22;
       for (int y = 0; y < Games.Snake.HEIGHT; y++)
         for (int x = 0; x < Games.Snake.WIDTH; x++) {
           rect(ox + x * s, oy + y * s, s - 1, s - 1, (x + y) % 2 == 0 ? deep : 0xff161d31);
           rect(ox + x * s + 10, oy + y * s + 10, 2, 2, edge);
         }
+      // Paired lights follow the head's row and column through the open edges.
+      int lead = snake.body.getFirst();
+      int row = oy + (lead / 16) * s, col = ox + (lead % 16) * s;
+      for (int i = 0; i < 3; i++) {
+        rect(16, row+3+i*6, 4, 4, colors[1]);
+        rect(380, row+3+i*6, 4, 4, colors[1]);
+        rect(col+3+i*6, 186, 4, 4, colors[1]);
+        rect(col+3+i*6, 594, 4, 4, colors[1]);
+      }
       if (snake.food >= 0) {
         int x = ox + (snake.food % 16) * s, y = oy + (snake.food / 16) * s;
-        stamp(".##.##./#######/#######/#######/.#####./..#.#..",x+4,y+6,2,colors[5]);
+        stamp(".##.##./#######/#######/#######/.#####./..#.#..",x+4,y+6,2,snake.goldTime > 0 ? colors[2] : colors[5]);
+        if (snake.goldTime > 0) rect(x, y+19, s*snake.goldTime/5, 2, colors[2]);
         rect(x+10,y+3,3,4,lime);rect(x+13,y+2,4,2,lime);rect(x+6,y+8,3,3,ink);
       }
       boolean head = true;
@@ -1258,6 +1312,13 @@ public class MainActivity extends Activity {
           rect(x+5,y+5,4,5,deep);
           rect(x+13,y+5,4,5,deep);
           rect(x+9,y+2,4,2,colors[5]);
+          c.restore();
+        }
+        if (mode == Games.Snake.RELAY && q == snake.body.getLast()) {
+          tile(x, y, s, colors[1]);
+          c.save();
+          c.rotate(90*snake.tailHeading(), x+11, y+11);
+          stamp("..#../.###./#####/..#../..#..", x+4, y+4, 3, deep);
           c.restore();
         }
         head = false;
@@ -1292,7 +1353,22 @@ public class MainActivity extends Activity {
             rect(a, b, 40, 23, colors[y + 1]);
             rect(a + 2, b + 2, 36, 3, 0x55ffffff);
             rect(a + 2, b + 18, 36, 3, 0x55000000);
+            if (breaker.special[y][x]) {
+              rect(a+1, b+1, 38, 21, deep);
+              if (mode == Games.Breaker.CORE) led.star(this, a+20, b+10, 1.85f);
+              else {
+                stamp("....#./...#../.###../#####./#####./.###..", a+13, b+3, 3, colors[5]);
+                rect(a+26,b+2,4,4,colors[2]);
+              }
+            }
+            for (int i = 0; i < breaker.armor[y][x]; i++)
+              rect(a+3, b+5+i*8, 7, 4, ink);
           }
+      if (mode != 0) {
+        String target = mode == Games.Breaker.CORE ? "CORE " : "LEFT ";
+        led.label(c, target + breaker.remaining, 9, 9, 2, colors[2]);
+        led.label(c, "STAGE " + breaker.stage + "/3", 240, 9, 1.9f, colors[6]);
+      }
       paddle(breaker.paddle, 468, 78, lime);
       tile(breaker.x - 6, breaker.y - 6, 12, ink);
       c.restore();
@@ -1308,7 +1384,7 @@ public class MainActivity extends Activity {
               if (breaker.launch()) fx(Feedback.DROP);
             });
       if (!wide) deck.portraitTrack();
-      footer("横滑底部控制条移动挡板，清空砖块通关。");
+      footer(mode == 0 ? "横滑底部控制条移动挡板，清空砖块通关。" : ClassicModes.get(6, mode).tip);
     }
 
     void advanceTable(boolean reserve) {
@@ -1338,6 +1414,10 @@ public class MainActivity extends Activity {
                   ? (match.relayWon() ? "接力成功" : "接力未完成")
               : game == 4
                   ? (mines.won ? "扫雷成功" : "踩到地雷")
+                  : game == 3 && mode == Games.Pong.RALLY ? (won() ? "回墙挑战成功" : "训练结束")
+                  : game == 5 && snake.timedOut ? "时间到"
+                  : game == 5 && won() && mode == Games.Snake.RELAY ? "接力成功"
+                  : game == 6 && won() && mode != 0 ? "三关全破"
                   : game == 3
                       ? (won() ? "你赢了" : "电脑获胜")
                       : game == 6 && won() ? "砖块清空" : game == 5 && won() ? "填满全场" : "本局结束";

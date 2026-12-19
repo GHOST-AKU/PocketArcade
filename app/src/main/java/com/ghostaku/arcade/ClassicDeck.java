@@ -244,11 +244,13 @@ final class ClassicDeck {
 
   private void snake() {
     info(l,t+182,"最高分",""+v.prefs.getInt(v.key(),0));
-    info(l,t+230,"每秒移动",Math.round(1/v.snake.interval())+" 格");
-    v.text("左右转向",l+3,b-106,14,v.muted);
+    if(v.mode==Games.Snake.GOLD) info(l,t+230,"剩余时间",(int)Math.ceil(v.snake.seconds)+" s");
+    else if(v.mode==Games.Snake.RELAY) info(l,t+230,"接力",v.snake.eaten+" / 15");
+    else info(l,t+230,"每秒移动",Math.round(1/v.snake.interval())+" 格");
+    v.text(ClassicModes.get(5,v.mode).title,l+3,b-106,14,v.muted);
     split(b-92,88);
     v.led.label(v.c,v.snakeReady?"READY":"PLAY",r+2,t+81,3,v.snakeReady?v.lime:v.colors[5]);
-    tip(v.snakeReady?"按方向键或滑动开始。":"可连续输入两次转向，不能直接掉头。",r,t+132);
+    tip(v.snakeReady?"四边互通，按方向键或滑动开始。":ClassicModes.get(5,v.mode).tip,r,t+132);
     key(UP,"",r,b-196,w,91,false);
     key(DOWN,"",r,b-95,w,91,false);
   }
@@ -258,15 +260,22 @@ final class ClassicDeck {
     key(LEFT,"",31,674,106,61,false);
     key(DOWN,"",147,674,106,61,false);
     key(RIGHT,"",263,674,106,61,false);
-    v.footer(v.snakeReady?"滑动或按方向键开始。":"连续滑动或点方向键转弯，不能直接掉头。");
+    v.footer(v.snakeReady?"四边互通，滑动或按方向键开始。":ClassicModes.get(5,v.mode).tip);
   }
 
   private void paddles() {
     boolean pong=v.game==3;
-    info(l,t+184,pong?"对手":"余球",pong?""+v.pong.enemy:""+v.breaker.lives);
-    info(l,t+234,pong?"旋转":"最高分",pong?String.format(java.util.Locale.ROOT,"%+.1f",v.pong.spin):""+v.prefs.getInt(v.key(),0));
-    v.led.label(v.c,pong?"FIRST TO 7":"BREAK OUT",r+3,t+85,2.45f,v.colors[v.game]);
-    tip(pong?"先得七分获胜。甩拍或擦边击球可打出弧线。":"击碎全部砖块。用挡板边缘接球可以改变反弹角度。",r,t+146);
+    ClassicModes choice=ClassicModes.get(v.game,v.mode);
+    if(pong && v.mode==Games.Pong.RALLY) {
+      info(l,t+184,"余球",""+(Games.Pong.MISSES-v.pong.enemy));
+      info(l,t+234,"回球",v.pong.score+" / 30");
+    } else {
+      info(l,t+184,pong?"对手":"余球",pong?""+v.pong.enemy:""+v.breaker.lives);
+      info(l,t+234,pong?"旋转":"最高分",pong?String.format(java.util.Locale.ROOT,"%+.1f",v.pong.spin):""+v.prefs.getInt(v.key(),0));
+    }
+    v.led.label(v.c,choice.label,r+3,t+85,2.45f,v.colors[v.game]);
+    v.text(choice.title,r+3,t+128,17,v.ink);
+    tip(choice.tip,r,t+157);
     tip("直接拖动球拍，或在两侧横滑微调。",l,t+321);
     tip("按住连续移动，松手停止。",r,t+321);
     if(!pong && v.breaker.ready) key(LAUNCH,"发球  ▶",r,t+212,w,68,true);
@@ -386,6 +395,7 @@ final class ClassicDeck {
     v.button("‹ 大厅",-171,18,92,46,v.panel,()->{v.setup=0;v.effects.clear();});
     v.text(v.names[game],-57,53,26,v.ink);
     v.led.label(v.c,v.en[game],435,29,3,tint);
+    if(ClassicModes.supports(game)) { ClassicModes.select(v); return; }
     String[] modes=game==1?new String[]{"经典模式","自定义模式"}:game==2?
         new String[]{"限步模式","限时模式","无限模式","充能接力"}:new String[]{"经典雷区","自定义雷区"};
     String[] notes=game==1?new String[]{"七袋随机，每消除十行提速","七种方块任选，自动下落，可撤销"}:game==2?
